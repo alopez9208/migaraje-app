@@ -204,9 +204,9 @@ export default function App() {
   const [impuestoRecords, setImpuestoRecords] = useState([]);
 
   // form states
-  const [loginForm, setLoginForm] = useState({ email: "", password: "" });
+  const [loginForm, setLoginForm] = useState({ username: "", password: "" });
   const [registerForm, setRegisterForm] = useState({ email: "", username: "", password: "", confirm: "" });
-  const [recoverForm, setRecoverForm] = useState({ email: "" });
+  const [recoverForm, setRecoverForm] = useState({ username: "" });
   const [vehicleForm, setVehicleForm] = useState({ tipo: "moto", placa: "", propietario: "", modelo: "", nombre: "" });
   const [oilForm, setOilForm] = useState({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "" });
   const [tecnoForm, setTecnoForm] = useState({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
@@ -246,13 +246,17 @@ export default function App() {
   // ---------- auth ----------
   async function handleLogin() {
     setError("");
-    const { email, password } = loginForm;
-    if (!email || !password) return setError("Ingresa correo y contraseña.");
+    const { username, password } = loginForm;
+    if (!username || !password) return setError("Ingresa usuario y contraseña.");
     try {
+      const usernameLower = username.trim().toLowerCase();
+      const nameSnap = await getDoc(doc(db, "usernames", usernameLower));
+      if (!nameSnap.exists()) return setError("Ese usuario no existe.");
+      const { email } = nameSnap.data();
       await signInWithEmailAndPassword(auth, email, password);
       // onAuthStateChanged takes it from here
     } catch (e) {
-      setError("Correo o contraseña incorrectos.");
+      setError("Usuario o contraseña incorrectos.");
     }
   }
 
@@ -261,9 +265,13 @@ export default function App() {
     const { email, username, password, confirm } = registerForm;
     if (!email || !username || !password) return setError("Completa todos los campos.");
     if (password !== confirm) return setError("Las contraseñas no coinciden.");
+    const usernameLower = username.trim().toLowerCase();
     try {
+      const nameSnap = await getDoc(doc(db, "usernames", usernameLower));
+      if (nameSnap.exists()) return setError("Ese usuario ya existe, elige otro.");
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await setDoc(doc(db, "users", cred.user.uid), { username, email });
+      await setDoc(doc(db, "usernames", usernameLower), { uid: cred.user.uid, email });
       const user = { uid: cred.user.uid, email, username };
       flashSuccess("Cuenta creada", async () => {
         setCurrentUser(user);
@@ -279,16 +287,20 @@ export default function App() {
 
   async function handleRecover() {
     setError("");
-    const { email } = recoverForm;
-    if (!email) return setError("Ingresa tu correo.");
+    const { username } = recoverForm;
+    if (!username) return setError("Ingresa tu usuario.");
     try {
+      const usernameLower = username.trim().toLowerCase();
+      const nameSnap = await getDoc(doc(db, "usernames", usernameLower));
+      if (!nameSnap.exists()) return setError("Ese usuario no existe.");
+      const { email } = nameSnap.data();
       await sendPasswordResetEmail(auth, email);
       flashSuccess("Enlace enviado a tu correo", () => {
-        setRecoverForm({ email: "" });
+        setRecoverForm({ username: "" });
         setScreen("login");
       });
     } catch (e) {
-      setError("No se pudo enviar el enlace. Revisa el correo.");
+      setError("No se pudo enviar el enlace.");
     }
   }
 
@@ -297,7 +309,7 @@ export default function App() {
     setCurrentUser(null);
     setVehicles([]);
     setCurrentVehicle(null);
-    setLoginForm({ email: "", password: "" });
+    setLoginForm({ username: "", password: "" });
     setScreen("login");
   }
 
@@ -439,7 +451,7 @@ export default function App() {
           <div style={{ fontSize: 26, fontWeight: 700 }}>MiGaraje</div>
           <div style={{ fontSize: 14, color: "#a39d95", marginTop: 4 }}>Inicia sesión para continuar</div>
         </div>
-        <Field label="Correo electrónico" type="email" value={loginForm.email} onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })} placeholder="tu@correo.com" />
+        <Field label="Usuario" value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} placeholder="tu_usuario" />
         <div style={{ position: "relative" }}>
           <Field
             label="Contraseña"
@@ -474,8 +486,9 @@ export default function App() {
       <div style={shell}>
         {success && <SuccessOverlay message={success} />}
         <TopBar title="Nueva cuenta" onBack={() => setScreen("login")} />
-        <Field label="Correo electrónico" type="email" value={registerForm.email} onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })} placeholder="tu@correo.com" />
         <Field label="Usuario" value={registerForm.username} onChange={(e) => setRegisterForm({ ...registerForm, username: e.target.value })} placeholder="Elige un nombre" />
+        <Field label="Correo electrónico" type="email" value={registerForm.email} onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })} placeholder="tu@correo.com" />
+        <div style={{ fontSize: 12, color: "#8a8580", marginTop: -8, marginBottom: 16 }}>Solo se usa para recuperar tu contraseña.</div>
         <Field label="Contraseña" type="password" value={registerForm.password} onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })} placeholder="••••••••" />
         <Field label="Confirmar contraseña" type="password" value={registerForm.confirm} onChange={(e) => setRegisterForm({ ...registerForm, confirm: e.target.value })} placeholder="••••••••" />
 
@@ -491,7 +504,7 @@ export default function App() {
       <div style={shell}>
         {success && <SuccessOverlay message={success} />}
         <TopBar title="Recuperar contraseña" onBack={() => setScreen("login")} />
-        <Field label="Correo electrónico" type="email" value={recoverForm.email} onChange={(e) => setRecoverForm({ email: e.target.value })} placeholder="tu@correo.com" />
+        <Field label="Usuario" value={recoverForm.username} onChange={(e) => setRecoverForm({ username: e.target.value })} placeholder="tu_usuario" />
         {error && <div style={{ color: "#e0725e", fontSize: 13.5, marginBottom: 12 }}>{error}</div>}
         <PrimaryButton onClick={handleRecover}>Enviar enlace de recuperación</PrimaryButton>
       </div>
