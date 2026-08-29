@@ -16,6 +16,7 @@ import {
   addDoc,
   getDocs,
   updateDoc,
+  deleteDoc,
 } from "firebase/firestore";
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -203,6 +204,12 @@ export default function App() {
   const [soatRecords, setSoatRecords] = useState([]);
   const [impuestoRecords, setImpuestoRecords] = useState([]);
 
+  const [editVehicle, setEditVehicle] = useState(false);
+  const [editOilId, setEditOilId] = useState(null);
+  const [editTecnoId, setEditTecnoId] = useState(null);
+  const [editSoatId, setEditSoatId] = useState(null);
+  const [editImpuestoId, setEditImpuestoId] = useState(null);
+
   // form states
   const [loginForm, setLoginForm] = useState({ username: "", password: "" });
   const [registerForm, setRegisterForm] = useState({ email: "", username: "", password: "", confirm: "" });
@@ -318,6 +325,18 @@ export default function App() {
     setError("");
     const { tipo, placa, propietario, modelo, nombre } = vehicleForm;
     if (!placa || !propietario || !modelo || !nombre) return setError("Completa todos los campos.");
+    if (editVehicle) {
+      const fields = { tipo, placa: placa.toUpperCase(), propietario, modelo, nombre };
+      await updateDoc(doc(db, "users", currentUser.uid, "vehicles", currentVehicle.id), fields);
+      const updatedVehicle = { ...currentVehicle, ...fields };
+      setCurrentVehicle(updatedVehicle);
+      setVehicles(vehicles.map((v) => (v.id === updatedVehicle.id ? updatedVehicle : v)));
+      flashSuccess("Vehículo actualizado", () => {
+        setEditVehicle(false);
+        setScreen("vehicleInfo");
+      });
+      return;
+    }
     const v = { tipo, placa: placa.toUpperCase(), propietario, modelo, nombre, oil: [], tecno: [], soat: [], impuesto: [] };
     const ref = await addDoc(collection(db, "users", currentUser.uid, "vehicles"), v);
     setVehicles([...vehicles, { id: ref.id, ...v }]);
@@ -325,6 +344,27 @@ export default function App() {
       setVehicleForm({ tipo: "moto", placa: "", propietario: "", modelo: "", nombre: "" });
       setScreen("vehicles");
     });
+  }
+
+  function openEditVehicle() {
+    setVehicleForm({
+      tipo: currentVehicle.tipo,
+      placa: currentVehicle.placa,
+      propietario: currentVehicle.propietario,
+      modelo: currentVehicle.modelo,
+      nombre: currentVehicle.nombre,
+    });
+    setEditVehicle(true);
+    setError("");
+    setScreen("addVehicle");
+  }
+
+  async function handleDeleteVehicle() {
+    if (!window.confirm(`¿Eliminar ${currentVehicle.nombre}? Esta acción no se puede deshacer.`)) return;
+    await deleteDoc(doc(db, "users", currentUser.uid, "vehicles", currentVehicle.id));
+    setVehicles(vehicles.filter((v) => v.id !== currentVehicle.id));
+    setCurrentVehicle(null);
+    setScreen("vehicles");
   }
 
   function openVehicle(v) {
@@ -348,18 +388,46 @@ export default function App() {
     setScreen("oilControl");
   }
 
+  function openNewOil() {
+    setOilForm({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "" });
+    setEditOilId(null);
+    setError("");
+    setScreen("addOil");
+  }
+
+  function openEditOil(r) {
+    setOilForm({ fecha: r.fecha, kilometraje: r.kilometraje, filtro: r.filtro, costo: r.costo, notas: r.notas || "" });
+    setEditOilId(r.id);
+    setError("");
+    setScreen("addOil");
+  }
+
   async function handleAddOil() {
     setError("");
     const { fecha, kilometraje, filtro, costo, notas } = oilForm;
     if (!fecha || !kilometraje) return setError("Ingresa fecha y kilometraje.");
-    const rec = { id: uid(), fecha, kilometraje, filtro, costo, notas };
-    const updated = [rec, ...(currentVehicle.oil || [])];
+    let updated;
+    if (editOilId) {
+      updated = (currentVehicle.oil || []).map((r) => (r.id === editOilId ? { ...r, fecha, kilometraje, filtro, costo, notas } : r));
+    } else {
+      updated = [{ id: uid(), fecha, kilometraje, filtro, costo, notas }, ...(currentVehicle.oil || [])];
+    }
     await saveVehicleField("oil", updated);
     setOilRecords(sortByFecha(updated));
     flashSuccess("Registro guardado", () => {
+      setEditOilId(null);
       setOilForm({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "" });
       setScreen("oilControl");
     });
+  }
+
+  async function handleDeleteOil() {
+    if (!window.confirm("¿Eliminar este registro?")) return;
+    const updated = (currentVehicle.oil || []).filter((r) => r.id !== editOilId);
+    await saveVehicleField("oil", updated);
+    setOilRecords(sortByFecha(updated));
+    setEditOilId(null);
+    setScreen("oilControl");
   }
 
   function openTecnoControl(v) {
@@ -367,18 +435,46 @@ export default function App() {
     setScreen("tecnoControl");
   }
 
+  function openNewTecno() {
+    setTecnoForm({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
+    setEditTecnoId(null);
+    setError("");
+    setScreen("addTecno");
+  }
+
+  function openEditTecno(r) {
+    setTecnoForm({ fecha: r.fecha, vencimiento: r.vencimiento || "", costo: r.costo || "" });
+    setEditTecnoId(r.id);
+    setError("");
+    setScreen("addTecno");
+  }
+
   async function handleAddTecno() {
     setError("");
     const { fecha, vencimiento, costo } = tecnoForm;
     if (!fecha) return setError("Ingresa la fecha.");
-    const rec = { id: uid(), fecha, vencimiento, costo };
-    const updated = [rec, ...(currentVehicle.tecno || [])];
+    let updated;
+    if (editTecnoId) {
+      updated = (currentVehicle.tecno || []).map((r) => (r.id === editTecnoId ? { ...r, fecha, vencimiento, costo } : r));
+    } else {
+      updated = [{ id: uid(), fecha, vencimiento, costo }, ...(currentVehicle.tecno || [])];
+    }
     await saveVehicleField("tecno", updated);
     setTecnoRecords(sortByFecha(updated));
     flashSuccess("Registro guardado", () => {
+      setEditTecnoId(null);
       setTecnoForm({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
       setScreen("tecnoControl");
     });
+  }
+
+  async function handleDeleteTecno() {
+    if (!window.confirm("¿Eliminar este registro?")) return;
+    const updated = (currentVehicle.tecno || []).filter((r) => r.id !== editTecnoId);
+    await saveVehicleField("tecno", updated);
+    setTecnoRecords(sortByFecha(updated));
+    setEditTecnoId(null);
+    setScreen("tecnoControl");
   }
 
   function openSoatControl(v) {
@@ -386,18 +482,46 @@ export default function App() {
     setScreen("soatControl");
   }
 
+  function openNewSoat() {
+    setSoatForm({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
+    setEditSoatId(null);
+    setError("");
+    setScreen("addSoat");
+  }
+
+  function openEditSoat(r) {
+    setSoatForm({ fecha: r.fecha, vencimiento: r.vencimiento || "", costo: r.costo || "" });
+    setEditSoatId(r.id);
+    setError("");
+    setScreen("addSoat");
+  }
+
   async function handleAddSoat() {
     setError("");
     const { fecha, vencimiento, costo } = soatForm;
     if (!fecha) return setError("Ingresa la fecha.");
-    const rec = { id: uid(), fecha, vencimiento, costo };
-    const updated = [rec, ...(currentVehicle.soat || [])];
+    let updated;
+    if (editSoatId) {
+      updated = (currentVehicle.soat || []).map((r) => (r.id === editSoatId ? { ...r, fecha, vencimiento, costo } : r));
+    } else {
+      updated = [{ id: uid(), fecha, vencimiento, costo }, ...(currentVehicle.soat || [])];
+    }
     await saveVehicleField("soat", updated);
     setSoatRecords(sortByFecha(updated));
     flashSuccess("Registro guardado", () => {
+      setEditSoatId(null);
       setSoatForm({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
       setScreen("soatControl");
     });
+  }
+
+  async function handleDeleteSoat() {
+    if (!window.confirm("¿Eliminar este registro?")) return;
+    const updated = (currentVehicle.soat || []).filter((r) => r.id !== editSoatId);
+    await saveVehicleField("soat", updated);
+    setSoatRecords(sortByFecha(updated));
+    setEditSoatId(null);
+    setScreen("soatControl");
   }
 
   function openImpuestoControl(v) {
@@ -405,18 +529,46 @@ export default function App() {
     setScreen("impuestoControl");
   }
 
+  function openNewImpuesto() {
+    setImpuestoForm({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
+    setEditImpuestoId(null);
+    setError("");
+    setScreen("addImpuesto");
+  }
+
+  function openEditImpuesto(r) {
+    setImpuestoForm({ fecha: r.fecha, vencimiento: r.vencimiento || "", costo: r.costo || "" });
+    setEditImpuestoId(r.id);
+    setError("");
+    setScreen("addImpuesto");
+  }
+
   async function handleAddImpuesto() {
     setError("");
     const { fecha, vencimiento, costo } = impuestoForm;
     if (!fecha) return setError("Ingresa la fecha.");
-    const rec = { id: uid(), fecha, vencimiento, costo };
-    const updated = [rec, ...(currentVehicle.impuesto || [])];
+    let updated;
+    if (editImpuestoId) {
+      updated = (currentVehicle.impuesto || []).map((r) => (r.id === editImpuestoId ? { ...r, fecha, vencimiento, costo } : r));
+    } else {
+      updated = [{ id: uid(), fecha, vencimiento, costo }, ...(currentVehicle.impuesto || [])];
+    }
     await saveVehicleField("impuesto", updated);
     setImpuestoRecords(sortByFecha(updated));
     flashSuccess("Registro guardado", () => {
+      setEditImpuestoId(null);
       setImpuestoForm({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
       setScreen("impuestoControl");
     });
+  }
+
+  async function handleDeleteImpuesto() {
+    if (!window.confirm("¿Eliminar este registro?")) return;
+    const updated = (currentVehicle.impuesto || []).filter((r) => r.id !== editImpuestoId);
+    await saveVehicleField("impuesto", updated);
+    setImpuestoRecords(sortByFecha(updated));
+    setEditImpuestoId(null);
+    setScreen("impuestoControl");
   }
 
   const motos = vehicles.filter((v) => v.tipo === "moto");
@@ -566,7 +718,7 @@ export default function App() {
           )}
 
           <button
-            onClick={() => { setError(""); setScreen("addVehicle"); }}
+            onClick={() => { setError(""); setEditVehicle(false); setVehicleForm({ tipo: "moto", placa: "", propietario: "", modelo: "", nombre: "" }); setScreen("addVehicle"); }}
             style={{
               width: "100%",
               display: "flex",
@@ -591,12 +743,12 @@ export default function App() {
     );
   }
 
-  // ---------- ADD VEHICLE ----------
+  // ---------- ADD / EDIT VEHICLE ----------
   if (screen === "addVehicle") {
     return (
       <div style={shell}>
         {success && <SuccessOverlay message={success} />}
-        <TopBar title="Agregar vehículo" onBack={() => setScreen("vehicles")} />
+        <TopBar title={editVehicle ? "Editar vehículo" : "Agregar vehículo"} onBack={() => { setEditVehicle(false); setScreen(editVehicle ? "vehicleInfo" : "vehicles"); }} />
 
         <div style={{ fontSize: 12.5, color: "#a39d95", marginBottom: 8, fontWeight: 500 }}>Tipo de vehículo</div>
         <div style={{ display: "flex", gap: 10, marginBottom: 18 }}>
@@ -631,7 +783,7 @@ export default function App() {
         <Field label="Nombre" value={vehicleForm.nombre} onChange={(e) => setVehicleForm({ ...vehicleForm, nombre: e.target.value })} placeholder="Ej. FZ 3.0" />
 
         {error && <div style={{ color: "#e0725e", fontSize: 13.5, marginBottom: 12 }}>{error}</div>}
-        <PrimaryButton onClick={handleAddVehicle}>Guardar vehículo</PrimaryButton>
+        <PrimaryButton onClick={handleAddVehicle}>{editVehicle ? "Guardar cambios" : "Guardar vehículo"}</PrimaryButton>
       </div>
     );
   }
@@ -684,7 +836,7 @@ export default function App() {
     return (
       <div style={shell}>
         <TopBar title="Más información" onBack={() => setScreen("vehicleDetail")} />
-        <div style={{ border: "1px solid #2a2824", borderRadius: 16, overflow: "hidden" }}>
+        <div style={{ border: "1px solid #2a2824", borderRadius: 16, overflow: "hidden", marginBottom: 20 }}>
           {rows.map(([label, value], i) => (
             <div
               key={label}
@@ -699,6 +851,18 @@ export default function App() {
               <span style={{ color: "#f2ede6", fontSize: 14.5, fontWeight: 500 }}>{value}</span>
             </div>
           ))}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <PillButton icon={Info} onClick={openEditVehicle}>Editar información</PillButton>
+          <button
+            onClick={handleDeleteVehicle}
+            style={{
+              width: "100%", padding: "14px 18px", borderRadius: 999, border: "1px solid #3a2320",
+              background: "transparent", color: "#e07856", fontSize: 14.5, fontWeight: 600, cursor: "pointer",
+            }}
+          >
+            Eliminar vehículo
+          </button>
         </div>
       </div>
     );
@@ -721,7 +885,7 @@ export default function App() {
               <div style={{ flex: 0.9, textAlign: "right" }}>COSTO</div>
             </div>
             {oilRecords.map((r, i) => (
-              <div key={r.id} style={{ borderTop: "1px solid #232019" }}>
+              <div key={r.id} onClick={() => openEditOil(r)} style={{ borderTop: "1px solid #232019", cursor: "pointer" }}>
                 <div
                   style={{
                     display: "flex",
@@ -747,7 +911,7 @@ export default function App() {
         )}
 
         <button
-          onClick={() => { setError(""); setScreen("addOil"); }}
+          onClick={openNewOil}
           style={{
             width: "100%",
             display: "flex",
@@ -775,7 +939,7 @@ export default function App() {
     return (
       <div style={shell}>
         {success && <SuccessOverlay message={success} />}
-        <TopBar title="Nuevo registro de aceite" onBack={() => setScreen("oilControl")} />
+        <TopBar title={editOilId ? "Editar registro de aceite" : "Nuevo registro de aceite"} onBack={() => setScreen("oilControl")} />
         <Field label="Fecha" type="date" value={oilForm.fecha} onChange={(e) => setOilForm({ ...oilForm, fecha: e.target.value })} />
         <Field label="Kilometraje" type="number" value={oilForm.kilometraje} onChange={(e) => setOilForm({ ...oilForm, kilometraje: e.target.value })} placeholder="Ej. 15000" />
 
@@ -809,7 +973,15 @@ export default function App() {
         <Field label="Costo total" type="number" value={oilForm.costo} onChange={(e) => setOilForm({ ...oilForm, costo: e.target.value })} placeholder="Ej. 85000" />
         <Field label="Notas (opcional)" value={oilForm.notas} onChange={(e) => setOilForm({ ...oilForm, notas: e.target.value })} placeholder="Ej. Aceite 20W50" />
         {error && <div style={{ color: "#e0725e", fontSize: 13.5, marginBottom: 12 }}>{error}</div>}
-        <PrimaryButton onClick={handleAddOil}>Guardar registro</PrimaryButton>
+        <PrimaryButton onClick={handleAddOil}>{editOilId ? "Guardar cambios" : "Guardar registro"}</PrimaryButton>
+        {editOilId && (
+          <button
+            onClick={handleDeleteOil}
+            style={{ width: "100%", padding: "12px", marginTop: 10, background: "transparent", border: "none", color: "#e07856", fontSize: 14, cursor: "pointer" }}
+          >
+            Eliminar registro
+          </button>
+        )}
       </div>
     );
   }
@@ -830,7 +1002,7 @@ export default function App() {
               <div style={{ flex: 0.9, textAlign: "right" }}>COSTO</div>
             </div>
             {tecnoRecords.map((r) => (
-              <div key={r.id} style={{ display: "flex", padding: "12px 14px", fontSize: 13.5, borderTop: "1px solid #232019", color: "#d7d2ca" }}>
+              <div key={r.id} onClick={() => openEditTecno(r)} style={{ display: "flex", padding: "12px 14px", fontSize: 13.5, borderTop: "1px solid #232019", color: "#d7d2ca", cursor: "pointer" }}>
                 <div style={{ flex: 1 }}>{r.fecha}</div>
                 <div style={{ flex: 1, color: "#a39d95" }}>{r.vencimiento || "—"}</div>
                 <div style={{ flex: 0.9, textAlign: "right", color: "#a39d95" }}>{r.costo ? `$${formatCOP(r.costo)}` : "—"}</div>
@@ -840,7 +1012,7 @@ export default function App() {
         )}
 
         <button
-          onClick={() => { setError(""); setScreen("addTecno"); }}
+          onClick={openNewTecno}
           style={{
             width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
             padding: "15px 18px", borderRadius: 999, border: "1.5px dashed #4a4640", background: "transparent",
@@ -858,12 +1030,20 @@ export default function App() {
     return (
       <div style={shell}>
         {success && <SuccessOverlay message={success} />}
-        <TopBar title="Nuevo registro de tecnomecánica" onBack={() => setScreen("tecnoControl")} />
+        <TopBar title={editTecnoId ? "Editar registro de tecnomecánica" : "Nuevo registro de tecnomecánica"} onBack={() => setScreen("tecnoControl")} />
         <Field label="Fecha" type="date" value={tecnoForm.fecha} onChange={(e) => setTecnoForm({ ...tecnoForm, fecha: e.target.value })} />
         <Field label="Fecha de vencimiento" type="date" value={tecnoForm.vencimiento} onChange={(e) => setTecnoForm({ ...tecnoForm, vencimiento: e.target.value })} />
         <Field label="Costo total" type="number" value={tecnoForm.costo} onChange={(e) => setTecnoForm({ ...tecnoForm, costo: e.target.value })} placeholder="Ej. 60000" />
         {error && <div style={{ color: "#e0725e", fontSize: 13.5, marginBottom: 12 }}>{error}</div>}
-        <PrimaryButton onClick={handleAddTecno}>Guardar registro</PrimaryButton>
+        <PrimaryButton onClick={handleAddTecno}>{editTecnoId ? "Guardar cambios" : "Guardar registro"}</PrimaryButton>
+        {editTecnoId && (
+          <button
+            onClick={handleDeleteTecno}
+            style={{ width: "100%", padding: "12px", marginTop: 10, background: "transparent", border: "none", color: "#e07856", fontSize: 14, cursor: "pointer" }}
+          >
+            Eliminar registro
+          </button>
+        )}
       </div>
     );
   }
@@ -884,7 +1064,7 @@ export default function App() {
               <div style={{ flex: 0.9, textAlign: "right" }}>COSTO</div>
             </div>
             {soatRecords.map((r) => (
-              <div key={r.id} style={{ display: "flex", padding: "12px 14px", fontSize: 13.5, borderTop: "1px solid #232019", color: "#d7d2ca" }}>
+              <div key={r.id} onClick={() => openEditSoat(r)} style={{ display: "flex", padding: "12px 14px", fontSize: 13.5, borderTop: "1px solid #232019", color: "#d7d2ca", cursor: "pointer" }}>
                 <div style={{ flex: 1 }}>{r.fecha}</div>
                 <div style={{ flex: 1, color: "#a39d95" }}>{r.vencimiento || "—"}</div>
                 <div style={{ flex: 0.9, textAlign: "right", color: "#a39d95" }}>{r.costo ? `$${formatCOP(r.costo)}` : "—"}</div>
@@ -894,7 +1074,7 @@ export default function App() {
         )}
 
         <button
-          onClick={() => { setError(""); setScreen("addSoat"); }}
+          onClick={openNewSoat}
           style={{
             width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
             padding: "15px 18px", borderRadius: 999, border: "1.5px dashed #4a4640", background: "transparent",
@@ -912,12 +1092,20 @@ export default function App() {
     return (
       <div style={shell}>
         {success && <SuccessOverlay message={success} />}
-        <TopBar title="Nuevo registro de SOAT" onBack={() => setScreen("soatControl")} />
+        <TopBar title={editSoatId ? "Editar registro de SOAT" : "Nuevo registro de SOAT"} onBack={() => setScreen("soatControl")} />
         <Field label="Fecha" type="date" value={soatForm.fecha} onChange={(e) => setSoatForm({ ...soatForm, fecha: e.target.value })} />
         <Field label="Fecha de vencimiento" type="date" value={soatForm.vencimiento} onChange={(e) => setSoatForm({ ...soatForm, vencimiento: e.target.value })} />
         <Field label="Costo total" type="number" value={soatForm.costo} onChange={(e) => setSoatForm({ ...soatForm, costo: e.target.value })} placeholder="Ej. 450000" />
         {error && <div style={{ color: "#e0725e", fontSize: 13.5, marginBottom: 12 }}>{error}</div>}
-        <PrimaryButton onClick={handleAddSoat}>Guardar registro</PrimaryButton>
+        <PrimaryButton onClick={handleAddSoat}>{editSoatId ? "Guardar cambios" : "Guardar registro"}</PrimaryButton>
+        {editSoatId && (
+          <button
+            onClick={handleDeleteSoat}
+            style={{ width: "100%", padding: "12px", marginTop: 10, background: "transparent", border: "none", color: "#e07856", fontSize: 14, cursor: "pointer" }}
+          >
+            Eliminar registro
+          </button>
+        )}
       </div>
     );
   }
@@ -938,7 +1126,7 @@ export default function App() {
               <div style={{ flex: 0.9, textAlign: "right" }}>COSTO</div>
             </div>
             {impuestoRecords.map((r) => (
-              <div key={r.id} style={{ display: "flex", padding: "12px 14px", fontSize: 13.5, borderTop: "1px solid #232019", color: "#d7d2ca" }}>
+              <div key={r.id} onClick={() => openEditImpuesto(r)} style={{ display: "flex", padding: "12px 14px", fontSize: 13.5, borderTop: "1px solid #232019", color: "#d7d2ca", cursor: "pointer" }}>
                 <div style={{ flex: 1 }}>{r.fecha}</div>
                 <div style={{ flex: 1, color: "#a39d95" }}>{r.vencimiento || "—"}</div>
                 <div style={{ flex: 0.9, textAlign: "right", color: "#a39d95" }}>{r.costo ? `$${formatCOP(r.costo)}` : "—"}</div>
@@ -948,7 +1136,7 @@ export default function App() {
         )}
 
         <button
-          onClick={() => { setError(""); setScreen("addImpuesto"); }}
+          onClick={openNewImpuesto}
           style={{
             width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
             padding: "15px 18px", borderRadius: 999, border: "1.5px dashed #4a4640", background: "transparent",
@@ -966,12 +1154,20 @@ export default function App() {
     return (
       <div style={shell}>
         {success && <SuccessOverlay message={success} />}
-        <TopBar title="Nuevo registro de impuesto" onBack={() => setScreen("impuestoControl")} />
+        <TopBar title={editImpuestoId ? "Editar registro de impuesto" : "Nuevo registro de impuesto"} onBack={() => setScreen("impuestoControl")} />
         <Field label="Fecha" type="date" value={impuestoForm.fecha} onChange={(e) => setImpuestoForm({ ...impuestoForm, fecha: e.target.value })} />
         <Field label="Fecha de vencimiento" type="date" value={impuestoForm.vencimiento} onChange={(e) => setImpuestoForm({ ...impuestoForm, vencimiento: e.target.value })} />
         <Field label="Costo total" type="number" value={impuestoForm.costo} onChange={(e) => setImpuestoForm({ ...impuestoForm, costo: e.target.value })} placeholder="Ej. 320000" />
         {error && <div style={{ color: "#e0725e", fontSize: 13.5, marginBottom: 12 }}>{error}</div>}
-        <PrimaryButton onClick={handleAddImpuesto}>Guardar registro</PrimaryButton>
+        <PrimaryButton onClick={handleAddImpuesto}>{editImpuestoId ? "Guardar cambios" : "Guardar registro"}</PrimaryButton>
+        {editImpuestoId && (
+          <button
+            onClick={handleDeleteImpuesto}
+            style={{ width: "100%", padding: "12px", marginTop: 10, background: "transparent", border: "none", color: "#e07856", fontSize: 14, cursor: "pointer" }}
+          >
+            Eliminar registro
+          </button>
+        )}
       </div>
     );
   }
