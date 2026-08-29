@@ -721,23 +721,26 @@ export default function App() {
               <div style={{ flex: 0.9, textAlign: "right" }}>COSTO</div>
             </div>
             {oilRecords.map((r, i) => (
-              <div
-                key={r.id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  padding: "12px 14px",
-                  fontSize: 13.5,
-                  borderTop: "1px solid #232019",
-                  color: "#d7d2ca",
-                }}
-              >
-                <div style={{ flex: 1.1 }}>{r.fecha}</div>
-                <div style={{ flex: 0.8 }}>{r.kilometraje}</div>
-                <div style={{ flex: 0.9, display: "flex", justifyContent: "center" }}>
-                  {r.filtro === "si" ? <Check size={16} color="#7fbf7a" /> : <X size={16} color="#8a8580" />}
+              <div key={r.id} style={{ borderTop: "1px solid #232019" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    padding: r.notas ? "12px 14px 4px" : "12px 14px",
+                    fontSize: 13.5,
+                    color: "#d7d2ca",
+                  }}
+                >
+                  <div style={{ flex: 1.1 }}>{r.fecha}</div>
+                  <div style={{ flex: 0.8 }}>{r.kilometraje}</div>
+                  <div style={{ flex: 0.9, display: "flex", justifyContent: "center" }}>
+                    {r.filtro === "si" ? <Check size={16} color="#7fbf7a" /> : <X size={16} color="#8a8580" />}
+                  </div>
+                  <div style={{ flex: 0.9, textAlign: "right", color: "#a39d95" }}>{r.costo ? `$${formatCOP(r.costo)}` : "—"}</div>
                 </div>
-                <div style={{ flex: 0.9, textAlign: "right", color: "#a39d95" }}>{r.costo ? `$${formatCOP(r.costo)}` : "—"}</div>
+                {r.notas && (
+                  <div style={{ padding: "0 14px 12px", fontSize: 12.5, color: "#8a8580" }}>{r.notas}</div>
+                )}
               </div>
             ))}
           </div>
