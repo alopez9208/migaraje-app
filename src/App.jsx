@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Bike, Car, Plus, ChevronRight, ArrowLeft, Check, X, Info, Droplet, Wrench, Shield, Receipt, Eye, EyeOff } from "lucide-react";
+import { Bike, Car, Plus, ChevronRight, ArrowLeft, Check, X, Info, Droplet, Wrench, Shield, Receipt, Eye, EyeOff, AlertTriangle } from "lucide-react";
 import { auth, db } from "./firebase";
 import {
   createUserWithEmailAndPassword,
@@ -26,9 +26,25 @@ const formatCOP = (n) => {
   if (isNaN(num)) return "";
   return num.toLocaleString("es-CO");
 };
+const todayISO = () => new Date().toISOString().slice(0, 10);
+const isVencido = (fecha) => !!fecha && fecha < todayISO();
+function latestVencimiento(arr) {
+  if (!arr || !arr.length) return null;
+  const sorted = [...arr].sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+  return sorted[0]?.vencimiento || null;
+}
+function vehicleHasAlert(v) {
+  return isVencido(latestVencimiento(v.soat)) || isVencido(latestVencimiento(v.tecno));
+}
+function lastProximoKm(v) {
+  const arr = v?.oil || [];
+  if (!arr.length) return null;
+  const sorted = [...arr].sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+  return sorted[0]?.proximoKm || null;
+}
 
 // ---------- small UI atoms ----------
-function PillButton({ children, onClick, icon: Icon, subtitle, danger }) {
+function PillButton({ children, onClick, icon: Icon, subtitle, danger, alert }) {
   return (
     <button
       onClick={onClick}
@@ -67,7 +83,12 @@ function PillButton({ children, onClick, icon: Icon, subtitle, danger }) {
       )}
       <span style={{ flex: 1, minWidth: 0 }}>
         <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{children}</div>
-        {subtitle && <div style={{ fontSize: 12.5, color: "#8a8580", marginTop: 2 }}>{subtitle}</div>}
+        {subtitle && (
+          <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, color: "#8a8580", marginTop: 2 }}>
+            {subtitle}
+            {alert && <AlertTriangle size={13} color="#e0725e" />}
+          </div>
+        )}
       </span>
       <ChevronRight size={18} color="#6e6a65" style={{ flexShrink: 0 }} />
     </button>
@@ -215,7 +236,7 @@ export default function App() {
   const [registerForm, setRegisterForm] = useState({ email: "", username: "", password: "", confirm: "" });
   const [recoverForm, setRecoverForm] = useState({ username: "" });
   const [vehicleForm, setVehicleForm] = useState({ tipo: "moto", placa: "", propietario: "", modelo: "", nombre: "" });
-  const [oilForm, setOilForm] = useState({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "" });
+  const [oilForm, setOilForm] = useState({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "", proximoKm: "" });
   const [tecnoForm, setTecnoForm] = useState({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
   const [soatForm, setSoatForm] = useState({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
   const [impuestoForm, setImpuestoForm] = useState({ fecha: new Date().toISOString().slice(0, 10), vencimiento: "", costo: "" });
@@ -389,14 +410,14 @@ export default function App() {
   }
 
   function openNewOil() {
-    setOilForm({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "" });
+    setOilForm({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "", proximoKm: "" });
     setEditOilId(null);
     setError("");
     setScreen("addOil");
   }
 
   function openEditOil(r) {
-    setOilForm({ fecha: r.fecha, kilometraje: r.kilometraje, filtro: r.filtro, costo: r.costo, notas: r.notas || "" });
+    setOilForm({ fecha: r.fecha, kilometraje: r.kilometraje, filtro: r.filtro, costo: r.costo, notas: r.notas || "", proximoKm: r.proximoKm || "" });
     setEditOilId(r.id);
     setError("");
     setScreen("addOil");
@@ -404,19 +425,19 @@ export default function App() {
 
   async function handleAddOil() {
     setError("");
-    const { fecha, kilometraje, filtro, costo, notas } = oilForm;
+    const { fecha, kilometraje, filtro, costo, notas, proximoKm } = oilForm;
     if (!fecha || !kilometraje) return setError("Ingresa fecha y kilometraje.");
     let updated;
     if (editOilId) {
-      updated = (currentVehicle.oil || []).map((r) => (r.id === editOilId ? { ...r, fecha, kilometraje, filtro, costo, notas } : r));
+      updated = (currentVehicle.oil || []).map((r) => (r.id === editOilId ? { ...r, fecha, kilometraje, filtro, costo, notas, proximoKm } : r));
     } else {
-      updated = [{ id: uid(), fecha, kilometraje, filtro, costo, notas }, ...(currentVehicle.oil || [])];
+      updated = [{ id: uid(), fecha, kilometraje, filtro, costo, notas, proximoKm }, ...(currentVehicle.oil || [])];
     }
     await saveVehicleField("oil", updated);
     setOilRecords(sortByFecha(updated));
     flashSuccess("Registro guardado", () => {
       setEditOilId(null);
-      setOilForm({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "" });
+      setOilForm({ fecha: new Date().toISOString().slice(0, 10), kilometraje: "", filtro: "si", costo: "", notas: "", proximoKm: "" });
       setScreen("oilControl");
     });
   }
@@ -689,7 +710,7 @@ export default function App() {
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {motos.map((v) => (
-                  <PillButton key={v.id} icon={Bike} onClick={() => openVehicle(v)} subtitle={v.placa}>
+                  <PillButton key={v.id} icon={Bike} onClick={() => openVehicle(v)} subtitle={v.placa} alert={vehicleHasAlert(v)}>
                     {v.nombre}
                   </PillButton>
                 ))}
@@ -705,7 +726,7 @@ export default function App() {
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {carros.map((v) => (
-                  <PillButton key={v.id} icon={Car} onClick={() => openVehicle(v)} subtitle={v.placa}>
+                  <PillButton key={v.id} icon={Car} onClick={() => openVehicle(v)} subtitle={v.placa} alert={vehicleHasAlert(v)}>
                     {v.nombre}
                   </PillButton>
                 ))}
@@ -940,6 +961,13 @@ export default function App() {
       <div style={shell}>
         {success && <SuccessOverlay message={success} />}
         <TopBar title={editOilId ? "Editar registro de aceite" : "Nuevo registro de aceite"} onBack={() => setScreen("oilControl")} />
+
+        {!editOilId && lastProximoKm(currentVehicle) && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", borderRadius: 12, background: "#1a2a1f", border: "1px solid #24382a", color: "#7fbf7a", fontSize: 13, marginBottom: 16 }}>
+            <Droplet size={15} /> Próximo cambio recomendado: {formatCOP(lastProximoKm(currentVehicle))} km
+          </div>
+        )}
+
         <Field label="Fecha" type="date" value={oilForm.fecha} onChange={(e) => setOilForm({ ...oilForm, fecha: e.target.value })} />
         <Field label="Kilometraje" type="number" value={oilForm.kilometraje} onChange={(e) => setOilForm({ ...oilForm, kilometraje: e.target.value })} placeholder="Ej. 15000" />
 
@@ -971,6 +999,7 @@ export default function App() {
         </div>
 
         <Field label="Costo total" type="number" value={oilForm.costo} onChange={(e) => setOilForm({ ...oilForm, costo: e.target.value })} placeholder="Ej. 85000" />
+        <Field label="Próximo cambio recomendado (km)" type="number" value={oilForm.proximoKm} onChange={(e) => setOilForm({ ...oilForm, proximoKm: e.target.value })} placeholder="Ej. 20000" />
         <Field label="Notas (opcional)" value={oilForm.notas} onChange={(e) => setOilForm({ ...oilForm, notas: e.target.value })} placeholder="Ej. Aceite 20W50" />
         {error && <div style={{ color: "#e0725e", fontSize: 13.5, marginBottom: 12 }}>{error}</div>}
         <PrimaryButton onClick={handleAddOil}>{editOilId ? "Guardar cambios" : "Guardar registro"}</PrimaryButton>
